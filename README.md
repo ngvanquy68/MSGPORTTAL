@@ -53,9 +53,10 @@ Khởi tạo database mới bằng `onboarding_portal_postgres.sql`, rồi áp d
 $env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE"
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\onboarding_portal_postgres.sql
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\005_chat_message_retention.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\006_chat_visitor_sessions.sql
 ```
 
-Nếu dùng Supabase Storage, cấu hình bucket theo hướng dẫn trong [README_IMPORT.md](README_IMPORT.md) và áp dụng migration `database/004_supabase_content_storage.sql`. Migration `005` yêu cầu PostgreSQL extension `pg_cron`; nó xóa tin nhắn chat sau 7 ngày. Với database đã có schema, xem [README_IMPORT.md](README_IMPORT.md) để biết thứ tự migration.
+Nếu dùng Supabase Storage, cấu hình bucket theo hướng dẫn trong [README_IMPORT.md](README_IMPORT.md) và áp dụng migration `database/004_supabase_content_storage.sql`. Migration `005` và `006` dùng PostgreSQL extension `pg_cron` để tự động xóa tin nhắn và hội thoại sau 7 ngày. Migration `006` cũng bổ sung phiên chat riêng cho mỗi lượt truy cập QR. Với database đã có schema, xem [README_IMPORT.md](README_IMPORT.md) để biết thứ tự migration.
 
 ### 3. Tạo tài khoản Super Admin đầu tiên
 

@@ -8,7 +8,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { registerAdminAuthRoutes } from "../adminAuth";
-import { registerPortalDataRoutes } from "../portalData";
+import { ensureChatVisitorSessions, registerPortalDataRoutes } from "../portalData";
 
 async function startServer() {
   const app = express();
@@ -22,6 +22,7 @@ async function startServer() {
   });
   registerAdminAuthRoutes(app);
   registerPortalDataRoutes(app);
+  await ensureChatVisitorSessions();
   registerOAuthRoutes(app);
   // tRPC API
   app.use(

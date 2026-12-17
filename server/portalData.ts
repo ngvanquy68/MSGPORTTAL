@@ -24,6 +24,7 @@ type PortalGroup = {
 };
 type LegacyChatMessage = {
   id: string;
+  conversationId?: string;
   group: string;
   sender: "visitor" | "admin";
   text: string;
@@ -153,6 +154,18 @@ function getPool() {
     });
   }
   return pool;
+}
+
+export async function ensureChatVisitorSessions() {
+  await getPool().query(`
+    ALTER TABLE chat_conversations
+      ADD COLUMN IF NOT EXISTS visitor_session_id VARCHAR(128)
+  `);
+  await getPool().query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_conversations_visitor_session
+      ON chat_conversations (group_id, visitor_session_id)
+      WHERE visitor_session_id IS NOT NULL
+  `);
 }
 
 function requestIsSameOrigin(req: Request) {
@@ -532,6 +545,7 @@ async function importChatMessages(admin: AdminSession, messages: LegacyChatMessa
 
 function toChatMessage(row: {
   id: string;
+  conversation_id?: string;
   group_name: string;
   sender_type: string;
   message_text: string;
@@ -539,6 +553,7 @@ function toChatMessage(row: {
 }): LegacyChatMessage {
   return {
     id: row.id,
+    conversationId: row.conversation_id,
     group: row.group_name,
     sender: row.sender_type === "admin" ? "admin" : "visitor",
     text: row.message_text,
@@ -546,29 +561,35 @@ function toChatMessage(row: {
   };
 }
 
-async function readSharedMessages(admin?: AdminSession, groupSlug?: string) {
+async function readSharedMessages(admin?: AdminSession, groupSlug?: string, visitorSessionId?: string) {
   const scopeAll = !admin || admin.role === "super_admin";
   const result = await getPool().query<{
     id: string;
+    conversation_id: string;
     group_name: string;
     sender_type: string;
     message_text: string;
     created_at: Date;
   }>(
-    `SELECT m.id::text AS id, g.name AS group_name, m.sender_type,
+    `SELECT m.id::text AS id, c.id::text AS conversation_id, g.name AS group_name, m.sender_type,
        m.message_text, m.created_at
      FROM chat_messages m
-     JOIN chat_conversations c ON c.id = m.conversation_id AND c.is_shared
+     JOIN chat_conversations c ON c.id = m.conversation_id
      JOIN onboarding_groups g ON g.id = c.group_id
      WHERE g.is_active
+       AND (c.is_shared OR c.visitor_session_id IS NOT NULL)
        AND m.created_at > NOW() - INTERVAL '7 days'
        AND ($1::text IS NULL OR g.slug = $1)
+       AND (
+         $3::text IS NULL
+         OR c.visitor_session_id = $3
+       )
        AND ($2::boolean OR EXISTS (
          SELECT 1 FROM group_permissions gp
-         WHERE gp.user_id = $3 AND gp.group_id = g.id AND gp.can_manage
+         WHERE gp.user_id = $4 AND gp.group_id = g.id AND gp.can_manage
        ))
      ORDER BY m.created_at`,
-    [groupSlug ?? null, scopeAll, admin?.id ?? null],
+    [groupSlug ?? null, scopeAll, visitorSessionId ?? null, admin?.id ?? null],
   );
   return result.rows.map(toChatMessage);
 }
@@ -862,12 +883,17 @@ export function registerPortalDataRoutes(app: Express) {
 
   app.get("/api/portal/chat/messages", async (req, res) => {
     const slug = typeof req.query.group === "string" ? req.query.group : undefined;
+    const visitorSessionId = typeof req.query.session === "string" ? req.query.session : undefined;
     if (!slug) {
       res.status(400).json({ error: "Cần chọn nhóm chat." });
       return;
     }
+    if (!visitorSessionId) {
+      res.status(400).json({ error: "Phiên chat khách hàng không hợp lệ." });
+      return;
+    }
     try {
-      res.set("Cache-Control", "no-store").json({ messages: await readSharedMessages(undefined, slug) });
+      res.set("Cache-Control", "no-store").json({ messages: await readSharedMessages(undefined, slug, visitorSessionId) });
     } catch (error) {
       respondError(res, error, "Public chat read");
     }
@@ -881,6 +907,7 @@ export function registerPortalDataRoutes(app: Express) {
     try {
       const slug = validateString(req.body?.groupSlug, "Nhóm chat", 180);
       const text = validateString(req.body?.text, "Tin nhắn", 2_000);
+      const visitorSessionId = validateString(req.body?.visitorSessionId, "Phiên chat", 128);
       const db = getPool();
       const group = await db.query<{ id: string }>(
         "SELECT id::text AS id FROM onboarding_groups WHERE slug = $1 AND is_active",
@@ -888,15 +915,16 @@ export function registerPortalDataRoutes(app: Express) {
       );
       if (!group.rows[0]) throw new HttpError(404, "Không tìm thấy nhóm.");
       const conversation = await db.query<{ id: string }>(
-        `INSERT INTO chat_conversations (id, group_id, is_shared)
-         VALUES ($1, $2::uuid, TRUE)
-         ON CONFLICT (group_id) WHERE is_shared
+        `INSERT INTO chat_conversations (id, group_id, visitor_session_id)
+         VALUES ($1, $2::uuid, $3)
+         ON CONFLICT (group_id, visitor_session_id) WHERE visitor_session_id IS NOT NULL
          DO UPDATE SET updated_at = NOW()
          RETURNING id::text AS id`,
-        [randomUUID(), group.rows[0].id],
+        [randomUUID(), group.rows[0].id, visitorSessionId],
       );
       const inserted = await db.query<{
         id: string;
+        conversation_id: string;
         group_name: string;
         sender_type: string;
         message_text: string;
@@ -905,7 +933,8 @@ export function registerPortalDataRoutes(app: Express) {
         `INSERT INTO chat_messages
            (id, conversation_id, sender_type, message_text)
          VALUES ($1, $2::uuid, 'visitor', $3)
-         RETURNING id::text AS id, 'visitor'::text AS sender_type,
+         RETURNING id::text AS id, conversation_id::text AS conversation_id,
+           'visitor'::text AS sender_type,
            message_text, created_at,
            (SELECT name FROM onboarding_groups WHERE id = $4::uuid) AS group_name`,
         [randomUUID(), conversation.rows[0].id, text, group.rows[0].id],
@@ -936,6 +965,9 @@ export function registerPortalDataRoutes(app: Express) {
       if (!admin) return;
       const slug = validateString(req.body?.groupSlug, "Nhóm chat", 180);
       const text = validateString(req.body?.text, "Tin nhắn", 2_000);
+      const conversationId = typeof req.body?.conversationId === "string" && req.body.conversationId.trim()
+        ? req.body.conversationId.trim()
+        : null;
       const db = getPool();
       const group = await db.query<{ id: string }>(
         "SELECT id::text AS id FROM onboarding_groups WHERE slug = $1 AND is_active",
@@ -943,16 +975,27 @@ export function registerPortalDataRoutes(app: Express) {
       );
       if (!group.rows[0]) throw new HttpError(404, "Không tìm thấy nhóm.");
       await assertCanManageGroup(db, admin, group.rows[0].id);
-      const conversation = await db.query<{ id: string }>(
-        `INSERT INTO chat_conversations (id, group_id, is_shared)
-         VALUES ($1, $2::uuid, TRUE)
-         ON CONFLICT (group_id) WHERE is_shared
-         DO UPDATE SET updated_at = NOW()
-         RETURNING id::text AS id`,
-        [randomUUID(), group.rows[0].id],
-      );
+      let conversationIdForMessage = conversationId;
+      if (conversationIdForMessage) {
+        const existing = await db.query<{ id: string }>(
+          "SELECT id::text AS id FROM chat_conversations WHERE id = $1::uuid AND group_id = $2::uuid",
+          [conversationIdForMessage, group.rows[0].id],
+        );
+        if (!existing.rows[0]) throw new HttpError(404, "Không tìm thấy đoạn hội thoại.");
+      } else {
+        const shared = await db.query<{ id: string }>(
+          `INSERT INTO chat_conversations (id, group_id, is_shared)
+           VALUES ($1, $2::uuid, TRUE)
+           ON CONFLICT (group_id) WHERE is_shared
+           DO UPDATE SET updated_at = NOW()
+           RETURNING id::text AS id`,
+          [randomUUID(), group.rows[0].id],
+        );
+        conversationIdForMessage = shared.rows[0].id;
+      }
       const inserted = await db.query<{
         id: string;
+        conversation_id: string;
         group_name: string;
         sender_type: string;
         message_text: string;
@@ -961,10 +1004,11 @@ export function registerPortalDataRoutes(app: Express) {
         `INSERT INTO chat_messages
            (id, conversation_id, sender_type, sender_admin_id, message_text)
          VALUES ($1, $2::uuid, 'admin', $3::uuid, $4)
-         RETURNING id::text AS id, 'admin'::text AS sender_type,
+         RETURNING id::text AS id, conversation_id::text AS conversation_id,
+           'admin'::text AS sender_type,
            message_text, created_at,
            (SELECT name FROM onboarding_groups WHERE id = $5::uuid) AS group_name`,
-        [randomUUID(), conversation.rows[0].id, admin.id, text, group.rows[0].id],
+        [randomUUID(), conversationIdForMessage, admin.id, text, group.rows[0].id],
       );
       res.status(201).json(toChatMessage(inserted.rows[0]));
     } catch (error) {
