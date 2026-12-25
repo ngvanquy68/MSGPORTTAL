@@ -43,9 +43,12 @@ psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\003_content_views.sql
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\004_supabase_content_storage.sql
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\005_chat_message_retention.sql
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\006_chat_visitor_sessions.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\007_checklist_admin_role.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\008_checklist_module.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f .\database\009_checklist_departments.sql
 ```
 
-Migration `004` chỉ chạy trên dự án Supabase có schema `storage`. Migration `005` và `006` yêu cầu extension `pg_cron` để tự động xóa tin nhắn và hội thoại sau 7 ngày; Supabase hỗ trợ extension này. Migration `006` bổ sung mã phiên truy cập QR cho hội thoại. Có thể chạy các migration bằng Supabase Dashboard → SQL Editor nếu không dùng `psql`.
+Migration `004` chỉ chạy trên dự án Supabase có schema `storage`. Migration `005` và `006` yêu cầu extension `pg_cron` để tự động xóa tin nhắn và hội thoại sau 7 ngày; Supabase hỗ trợ extension này. Migration `006` bổ sung mã phiên truy cập QR cho hội thoại. Migration `007` bổ sung vai trò `checklist_admin`, `008` tạo các bảng checklist và `009` tạo danh sách phòng ban. Có thể chạy các migration bằng Supabase Dashboard → SQL Editor nếu không dùng `psql`.
 
 Khởi động cả API và giao diện (không dùng `dev:static`, vì chế độ đó không có API đăng nhập):
 

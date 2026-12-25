@@ -7,12 +7,13 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
+import ChecklistPage from "./pages/ChecklistPage";
 
 type AdminAccount = {
   id: string;
   email: string;
   name: string;
-  role: "super_admin" | "group_manager";
+  role: "super_admin" | "group_manager" | "checklist_admin";
   groups: string[];
 };
 
@@ -66,7 +67,7 @@ function AdminEntry() {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role === "super_admin" ? "Super Admin" : "Phụ trách nhóm",
+        role: account.role === "super_admin" ? "Super Admin" : account.role === "checklist_admin" ? "Quản trị checklist" : "Phụ trách nhóm",
         groups: account.groups,
       }}
     />
@@ -90,6 +91,7 @@ function Router() {
       <Route path={"/"} component={PublicHome} />
       <Route path={"/login"} component={Login} />
       <Route path={"/admin"} component={AdminEntry} />
+      <Route path={"/checklist/:token"} component={ChecklistPage} />
       <Route path={"/g/:slug"} component={PublicHome} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}

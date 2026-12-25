@@ -10,7 +10,7 @@ const PASSWORD_KEY_LENGTH = 64;
 const DUMMY_SALT = Buffer.alloc(16);
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
-type AdminRole = "super_admin" | "group_manager";
+export type AdminRole = "super_admin" | "group_manager" | "checklist_admin";
 type AdminAccount = {
   id: string;
   email: string;
