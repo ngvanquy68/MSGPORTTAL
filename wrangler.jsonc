@@ -10,5 +10,10 @@
   },
   "vars": {
     "API_ORIGIN": "https://msgporttal-api.onrender.com"
+  },
+  "previews": {
+    "vars": {
+      "API_ORIGIN": "https://msgporttal-api-staging.onrender.com"
+    }
   }
 }

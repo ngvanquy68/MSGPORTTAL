@@ -9,6 +9,7 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { registerAdminAuthRoutes } from "../adminAuth";
 import { ensureChatVisitorSessions, registerPortalDataRoutes } from "../portalData";
+import { registerChecklistRoutes } from "../checklistData";
 
 async function startServer() {
   const app = express();
@@ -22,6 +23,7 @@ async function startServer() {
   });
   registerAdminAuthRoutes(app);
   registerPortalDataRoutes(app);
+  registerChecklistRoutes(app);
   await ensureChatVisitorSessions();
   registerOAuthRoutes(app);
   // tRPC API

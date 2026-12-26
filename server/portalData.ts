@@ -594,9 +594,10 @@ async function readSharedMessages(admin?: AdminSession, groupSlug?: string, visi
   return result.rows.map(toChatMessage);
 }
 
-function parseRole(value: unknown): "super_admin" | "group_manager" {
+function parseRole(value: unknown): "super_admin" | "group_manager" | "checklist_admin" {
   if (value === "super_admin" || value === "Super Admin") return "super_admin";
   if (value === "group_manager" || value === "Phụ trách nhóm") return "group_manager";
+  if (value === "checklist_admin" || value === "Quản trị checklist") return "checklist_admin";
   throw new HttpError(400, "Vai trò quản trị không hợp lệ.");
 }
 
@@ -611,8 +612,8 @@ function parseAccountInput(body: unknown) {
     throw new HttpError(400, "Danh sách nhóm được phân quyền không hợp lệ.");
   }
   const groups = [...new Set((input.groups as string[]).map(group => group.trim()).filter(Boolean))];
-  if (role === "group_manager" && groups.length === 0) {
-    throw new HttpError(400, "Người phụ trách cần được gán ít nhất một nhóm.");
+  if (role !== "super_admin" && groups.length === 0) {
+    throw new HttpError(400, "Tài khoản cần được gán ít nhất một nhóm.");
   }
   return { name, email, role, groups: role === "super_admin" ? [] : groups };
 }
@@ -632,7 +633,7 @@ async function listAdminAccounts() {
     id: string;
     email: string;
     display_name: string;
-    role: "super_admin" | "group_manager";
+    role: "super_admin" | "group_manager" | "checklist_admin";
     is_active: boolean;
     has_password: boolean;
     groups: string[];
@@ -651,7 +652,7 @@ async function listAdminAccounts() {
     id: row.id,
     name: row.display_name,
     email: row.email,
-    role: row.role === "super_admin" ? "Super Admin" : "Phụ trách nhóm",
+    role: row.role === "super_admin" ? "Super Admin" : row.role === "checklist_admin" ? "Quản trị checklist" : "Phụ trách nhóm",
     groups: row.role === "super_admin" ? ["Tất cả nhóm"] : row.groups,
     isActive: row.is_active,
     hasPassword: row.has_password,
